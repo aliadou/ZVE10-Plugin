@@ -1,0 +1,77 @@
+name: Touch Only Build Publish
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Init LVGL submodule
+        run: git submodule update --init --depth 1 third_party/lvgl
+
+      - name: Install ARM soft-float toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc-arm-linux-gnueabi \
+            g++-arm-linux-gnueabi \
+            cmake \
+            ninja-build \
+            python3-pyelftools
+
+      - name: Cross-compile touch-only plugin
+        run: |
+          cmake -G Ninja -B build-arm \
+            -DCMAKE_TOOLCHAIN_FILE=cmake/zve10_arm_soft.cmake \
+            -DZVP_PROFILE=CUSTOM \
+            -DZVP_FEAT_LUT=OFF \
+            -DZVP_FEAT_LUT_LEGACY_V1=OFF \
+            -DZVP_FEAT_COLOR_CAL=OFF \
+            -DZVP_FEAT_NATIVE_TOUCH=ON \
+            -DZVP_FEAT_PALETTE=OFF \
+            -DZVP_FEAT_ASPECT=OFF \
+            -DZVP_FEAT_PB_FOCUS=OFF \
+            -DZVP_FEAT_HIRES=OFF \
+            -DZVP_FEAT_SAFETY_SHUTTER=OFF \
+            -DZVP_FEAT_FOCUS_BRACKET=OFF \
+            -DZVP_FEAT_FILM_BRACKET=OFF \
+            -DZVP_FEAT_DOUBLE_EXP=OFF \
+            -DZVP_FEAT_POSE_GUIDE=OFF \
+            -DZVP_FEAT_SOUND=OFF \
+            -DZVP_FEAT_ZOOM_LEVER=OFF \
+            -DZVP_FEAT_WIFI5G=OFF \
+            -DZVP_FEAT_FILE_SHARE=OFF \
+            -DZVP_FEAT_VIDEO_META=OFF \
+            -DZVP_FEAT_FILTER_LOG=OFF \
+            -DZVP_FEAT_REC_LOCK=OFF \
+            -DZVP_FEAT_CRAW=OFF \
+            -DZVP_LANG_EN=OFF \
+            -DZVP_LANG_VI=OFF \
+            -DZVP_LANG_JA=OFF \
+            -DZVP_LANG_TH=OFF \
+            -DZVP_LANG_ID=OFF \
+            -DZVP_LANG_TW=OFF
+          cmake --build build-arm --target zve10plugin -j"$(nproc)"
+
+      - name: Verify ELF ABI
+        run: python3 tools/verify_elf_abi.py build-arm/libzve10plugin.so
+
+      - name: Publish binary to branch
+        run: |
+          git config user.email "ci@local"
+          git config user.name "ci"
+          mkdir -p ciout
+          cp build-arm/libzve10plugin.so ciout/libzve10plugin.so
+          sha256sum ciout/libzve10plugin.so > ciout/SHA256SUMS.txt
+          stat -c '%s bytes' ciout/libzve10plugin.so >> ciout/SHA256SUMS.txt
+          git checkout -B ci-touch-out
+          git add -f ciout
+          git commit -m "touch-only custom build"
+          git push -f origin ci-touch-out
